@@ -1,18 +1,28 @@
 name: Host logic
 on:
   push:
-    branches: [tmp/perf-fetch-ab]
+    branches: [tmp/perf-fetch-cold]
 permissions:
   contents: read
 jobs:
   host:
-    name: ab ${{ matrix.n }}
+    name: cold ${{ matrix.n }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6]
+        include:
+          - { n: 1, order: 'main,new,first,none,none,first,new,main' }
+          - { n: 2, order: 'new,first,none,main,main,none,first,new' }
+          - { n: 3, order: 'first,none,main,new,new,main,none,first' }
+          - { n: 4, order: 'none,main,new,first,first,new,main,none' }
+          - { n: 5, order: 'new,main,none,first,first,none,main,new' }
+          - { n: 6, order: 'main,none,first,new,new,first,none,main' }
+          - { n: 7, order: 'none,first,new,main,main,new,first,none' }
+          - { n: 8, order: 'first,new,main,none,none,main,new,first' }
+          - { n: 9, order: 'first,none,new,main,main,new,none,first' }
+          - { n: 10, order: 'none,new,main,first,first,main,new,none' }
     steps:
       - uses: actions/checkout@v4
         with: { path: harness, persist-credentials: false }
@@ -30,7 +40,9 @@ jobs:
           docker cp effect-ci/packages/effect-ci/trace/linux-x64/effect-ci-trace setup:/usr/local/lib/node_modules/effect-ci/trace/linux-x64/effect-ci-trace
           mkdir tracers; cp effect-ci/packages/effect-ci/trace/linux-x64/effect-ci-trace tracers/new
           git -C effect-ci fetch -q --depth 1 origin 1b8e4da36ad2 2>/dev/null || git -C effect-ci fetch -q --depth 1 origin main
-          git -C effect-ci show FETCH_HEAD:packages/effect-ci/trace/linux-x64/effect-ci-trace > tracers/main; chmod 755 tracers/*; ls -l tracers; lscpu | grep Model
+          git -C effect-ci fetch -q --depth 1 origin d4b30430813a834112c0b5c58a377ede9ec08706 && git -C effect-ci show FETCH_HEAD:packages/effect-ci/trace/linux-x64/effect-ci-trace > tracers/first
+          git -C effect-ci fetch -q --depth 1 origin 1b8e4da36682e3f9519f8bfa054b922f7687b722
+          git -C effect-ci show FETCH_HEAD:packages/effect-ci/trace/linux-x64/effect-ci-trace > tracers/main; chmod 755 tracers/*; ls -l tracers; cksum tracers/*; lscpu | grep Model
           docker commit setup host >/dev/null
           git -C project -c user.name=t -c user.email=t@example.invalid am "$PWD/harness/.github/perf/ci.patch"
           mkdir out store; sudo chown -R 1000:1000 project out store
@@ -38,9 +50,9 @@ jobs:
         run: |
           docker run --rm --name run --memory 4g --memory-swap 4g --security-opt no-new-privileges --user 1000:1000 \
             -v "$PWD/project:/project" -v "$PWD/harness:/harness:ro" -v "$PWD/effect-ci:/effect-ci:ro" -v "$PWD/out:/out" -v "$PWD/store:/store" -w /effect-ci -e HOME=/home/node -v "$PWD/tracers:/tracers:ro" \
-            host sh -c 'node -v; vp --version | head -3; effect-ci --version; node /harness/.github/perf/ab.mts /project ${{ matrix.n == 1 && 'main,new,none,new,main' || matrix.n == 2 && 'new,main,none,main,new' || matrix.n == 3 && 'main,new,new,main' || matrix.n == 4 && 'new,main,main,new' || matrix.n == 5 && 'none,main,new' || 'none,new,main' }}'
+            host sh -c 'node -v; vp --version | head -3; effect-ci --version; node /harness/.github/perf/ab.mts /project ${{ matrix.order }}'
       - if: always()
         run: 'true'
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'ab-${{ matrix.n }}', path: out }
+        with: { name: 'cold-${{ matrix.n }}', path: out }
