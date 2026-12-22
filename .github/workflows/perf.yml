@@ -1,7 +1,7 @@
 name: Host logic
 on:
   push:
-    branches: [tmp/perf-fetch-reads]
+    branches: [tmp/perf-fetch-sizes]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [testWeb, build]
+        check: [typecheck, lint, deadCode, generated, testWeb, testCapabilities, testPackages, build]
     steps:
       - uses: actions/checkout@v4
         with: { path: harness, persist-credentials: false }
@@ -32,7 +32,7 @@ jobs:
       - name: Runs
         run: |
           docker run --rm --name run --memory 4g --memory-swap 4g --security-opt no-new-privileges --user 1000:1000 \
-            -v "$PWD/project:/project" -v "$PWD/harness:/harness:ro" -v "$PWD/effect-ci:/effect-ci:ro" -v "$PWD/out:/out" -v "$PWD/store:/store" -w /effect-ci -e HOME=/home/node ${{ matrix.check == 'build' && '-e SCENARIOS=1-first' || '' }} ${{ startsWith(matrix.check, 'test') && '-e SCENARIOS=1-first,2-empty,3-readme,5-db,6-api' || '' }} \
+            -v "$PWD/project:/project" -v "$PWD/harness:/harness:ro" -v "$PWD/effect-ci:/effect-ci:ro" -v "$PWD/out:/out" -v "$PWD/store:/store" -w /effect-ci -e HOME=/home/node -e SCENARIOS=1-first \
             host sh -c 'node -v; vp --version | head -3; effect-ci --version; node /harness/.github/perf/host.mts /project ${{ matrix.check }}'
       - if: always()
         run: tail -n 60 out/*.log

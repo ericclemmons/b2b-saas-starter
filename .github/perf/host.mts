@@ -110,10 +110,12 @@ const run = async (label: string, revision: string) => {
       took = Date.now() - s
       return done
     },
-    readFile: async (path: string) =>
-      existsSync(`${checkout}/${path}`)
-        ? readFileSync(`${checkout}/${path}`, 'utf8')
-        : undefined,
+    readFile: async (path: string) => {
+      const text = existsSync(`${checkout}/${path}`) ? readFileSync(`${checkout}/${path}`, 'utf8') : undefined
+      const trace = text?.startsWith('{') ? JSON.parse(text) : {}
+      console.log('SIZE', path.replace(/[0-9a-f-]{36}/, 'ID'), text?.length, trace.reads?.length, trace.readDirs?.length, trace.writes?.length)
+      return text
+    },
   })
   const last = [...values]
     .filter(([n, v]) => n.startsWith('attempt:') && (v as any).run === label)
