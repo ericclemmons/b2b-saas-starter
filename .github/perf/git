@@ -1,0 +1,4 @@
+#!/bin/sh
+# Logs who asks Git what.
+{ printf '%s | DNT=%s ALC=%s | %s' "$*" "$DO_NOT_TRACK" "$ALCHEMY_TELEMETRY_DISABLED" "$PWD"; p=$PPID; for i in 1 2 3 4 5; do printf ' <- %s' "$(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-160)"; p=$(cut -d' ' -f4 /proc/$p/stat 2>/dev/null) || break; [ "${p:-0}" -gt 1 ] || break; done; echo; } >> /out/git.log 2>/dev/null
+exec /usr/bin/git "$@"

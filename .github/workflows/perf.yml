@@ -1,7 +1,7 @@
 name: Host logic
 on:
   push:
-    branches: [tmp/perf-fetch-sizes]
+    branches: [tmp/perf-fetch-telemetry]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [typecheck, lint, deadCode, generated, testWeb, testCapabilities, testPackages, build]
+        check: [build]
     steps:
       - uses: actions/checkout@v4
         with: { path: harness, persist-credentials: false }
@@ -24,7 +24,6 @@ jobs:
         run: |
           (cd effect-ci && npx --yes pnpm@12.8.1 install --frozen-lockfile >/dev/null)
           node -e 'import(process.cwd()+"/effect-ci/apps/effect-ci/src/standalone-program.ts").then(m=>require("fs").writeFileSync("setup.sh",m.standaloneSetup("latest")))'
-          sed -i 's/^const readsLimit = 1024 \* 1024/const readsLimit = 1024 * 1024 * 1024/' effect-ci/packages/cloudflare/src/branch-supersede.ts; grep '^const readsLimit' effect-ci/packages/cloudflare/src/branch-supersede.ts
           docker run --name setup -v "$PWD/setup.sh:/setup.sh:ro" node:24.20.0-trixie-slim sh /setup.sh
           docker commit setup host >/dev/null
           git -C project -c user.name=t -c user.email=t@example.invalid am "$PWD/harness/.github/perf/ci.patch"
@@ -32,10 +31,39 @@ jobs:
       - name: Runs
         run: |
           docker run --rm --name run --memory 4g --memory-swap 4g --security-opt no-new-privileges --user 1000:1000 \
-            -v "$PWD/project:/project" -v "$PWD/harness:/harness:ro" -v "$PWD/effect-ci:/effect-ci:ro" -v "$PWD/out:/out" -v "$PWD/store:/store" -w /effect-ci -e HOME=/home/node -e SCENARIOS=1-first \
+            -v "$PWD/project:/project" -v "$PWD/harness:/harness:ro" -v "$PWD/effect-ci:/effect-ci:ro" -v "$PWD/out:/out" -v "$PWD/store:/store" -w /effect-ci -e HOME=/home/node -e SCENARIOS=1-first,2-empty,3-readme -e DO_NOT_TRACK=1 -e ALCHEMY_TELEMETRY_DISABLED=1 -v "$PWD/harness/.github/perf/git:/usr/local/bin/git:ro" \
             host sh -c 'node -v; vp --version | head -3; effect-ci --version; node /harness/.github/perf/host.mts /project ${{ matrix.check }}'
       - if: always()
-        run: tail -n 60 out/*.log
+        run: sort out/git.log | uniq -c | sort -rn | head -80 | cut -c1-900; tail -n 5 out/*.log
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: '${{ matrix.check }}', path: out }
+  tracer:
+    strategy:
+      matrix:
+        include:
+          - { on: ubuntu-latest, name: linux-x64 }
+          - { on: macos-15, name: darwin-arm64 }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: ericclemmons/effect-ci, ref: host/link-folders, persist-credentials: false }
+      - if: matrix.name == 'linux-x64'
+        working-directory: packages/trace
+        run: |
+          docker run --rm --platform linux/amd64 -v "$PWD":/src -w /src -e CARGO_TARGET_DIR=/src/target/linux-amd64 buildpack-deps:bullseye sh -c 'curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1 && . $HOME/.cargo/env && cargo build --release --locked && strip target/linux-amd64/release/effect-ci-trace'
+          mkdir out; sudo cp target/linux-amd64/release/effect-ci-trace out/
+      - if: matrix.name == 'darwin-arm64'
+        working-directory: packages/trace
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal; cargo build --release --locked
+          mkdir out; cp target/release/effect-ci-trace out/; strip out/effect-ci-trace; codesign -s - -f out/effect-ci-trace
+      - working-directory: packages/trace
+        run: |
+          sudo chmod 755 out/effect-ci-trace
+          mkdir /tmp/t && cd /tmp/t && mkdir config && echo 1 > config/limits.json
+          "$OLDPWD"/out/effect-ci-trace /tmp/r.json sh -c 'mkdir made; mkdir made/in; cat made/in/x; rmdir made/in made; ln -s config X; echo 2 > X/tmp; cat X/limits.json; rm X/tmp X; mkdir M; rmdir M; ln -s config M; cat M/limits.json; rm M' || true
+          node -e 'const { folders, writes } = JSON.parse(require("fs").readFileSync("/tmp/r.json")); console.log({ folders, writes })'
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.name }}', path: packages/trace/out }
