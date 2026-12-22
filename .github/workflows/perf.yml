@@ -1,7 +1,7 @@
 name: Host logic
 on:
   push:
-    branches: [tmp/perf-fetch-packed]
+    branches: [tmp/perf-fetch-links]
 permissions:
   contents: read
 jobs:
@@ -12,14 +12,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [testWeb, lint, build]
+        check: [testWeb, lint, build, typecheck, testPackages]
     steps:
       - uses: actions/checkout@v4
         with: { path: harness, persist-credentials: false }
       - uses: actions/checkout@v4
         with: { path: project, ref: dd5d7d969fecf2063ca81fe7ffce59befde935cf, persist-credentials: false, fetch-depth: 0 }
       - uses: actions/checkout@v4
-        with: { path: effect-ci, repository: ericclemmons/effect-ci, ref: host/compact-reads, persist-credentials: false }
+        with: { path: effect-ci, repository: ericclemmons/effect-ci, ref: host/made-links, persist-credentials: false }
       - name: The host's Container, as its setup makes it
         run: |
           (cd effect-ci && npx --yes pnpm@12.8.1 install --frozen-lockfile >/dev/null)
