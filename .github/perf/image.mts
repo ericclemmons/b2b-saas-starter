@@ -16,7 +16,7 @@ const source = {
   }),
   readBlob: async (hash: string) => { const b = git('cat-file', 'blob', hash); return { arrayBuffer: async () => new Uint8Array(b).buffer } },
 }
-const found = await dependencyKey(source, 'HEAD')
+const found = await dependencyKey(source, 'HEAD', '0.1.232')
 console.log({ ...found, inputs: found.inputs?.length })
 if (found.reason) process.exit(1)
 writeFileSync('build.sh', writtenBuildCommand('deps', dependencyDockerfile(found), found.inputs))
