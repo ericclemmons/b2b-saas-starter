@@ -23,7 +23,7 @@ index 00000000..d98f4b00
 +/** A check: its commands, one after another, in the installed checkout, on the Node of `.node-version`. */
 +function check(name: string, ...commands: ReadonlyArray<string>) {
 +  return CI.step(name, function* () {
-+    const node = yield* CI.Toolchain.node(yield* CI.workspace)
++    const node = yield* CI.workspace
 +    for (const command of commands) {
 +      yield* node.exec(command)
 +    }

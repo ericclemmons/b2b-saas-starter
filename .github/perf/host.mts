@@ -64,6 +64,7 @@ const run = async (label: string, revision: string) => {
   rmSync(checkout, { recursive: true, force: true })
   rmSync('/workspace/.effect-ci-install', { recursive: true, force: true })
   rmSync('/workspace/.effect-ci-install.json', { force: true })
+  rmSync('/workspace/.effect-ci-installed-node', { force: true })
   const env: NodeJS.ProcessEnv = {
     ...Object.fromEntries(
       Object.entries(process.env).filter(
@@ -146,6 +147,7 @@ await scenario('1-first', base)
 git('commit', '-q', '--allow-empty', '-m', 'empty')
 await scenario('2-empty', git('rev-parse', 'HEAD'))
 await scenario('3-readme', edit('README.md', '\nA line.\n'))
+await scenario('3b-node', edit('.node-version', '\n'))
 await scenario('4-web', edit('apps/web/src/router.tsx', '// a comment\n'))
 await scenario('5-db', edit('packages/db/src/ids.ts', '// a comment\n'))
 await scenario('6-api', edit('apps/api/src/index.ts', '// a comment\n'))
