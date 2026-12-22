@@ -1,0 +1,117 @@
+name: Preview
+
+# One ephemeral Alchemy stage per pull request (ADR 0065). `opened` /
+# `synchronize` / `reopened` deploy the stage `pr-<number>` — its own D1,
+# queues, and three Workers — seed the Seed Workspace into it, and report the
+# URLs through GitHub's Deployments API: the PR timeline links the web Worker,
+# the run summary lists all three URLs, and no notification email goes out (a
+# PR comment would email every participant on creation). `closed` destroys the
+# stage and marks its deployments inactive.
+# Production deploys are unchanged (ci.yml, ADR 0019).
+# Fork: kept only so the dead-code check still sees these scripts as used; never triggered
+# here (by hand only, and not run: it needs secrets).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  # A newer push cancels the in-flight deploy of the same PR; a close never
+  # gets cancelled, so the stage is always torn down.
+  cancel-in-progress: ${{ github.event.action != 'closed' }}
+
+env:
+  ALCHEMY_STAGE: pr-${{ github.event.pull_request.number }}
+  GIT_COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+  SERVICE_VERSION: pr-${{ github.event.pull_request.number }}
+
+jobs:
+  deploy:
+    name: Deploy preview stage
+    if: >-
+      vars.PREVIEW_ENABLED == 'true' &&
+      github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    environment: preview
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PREVIEW_CLOUDFLARE_ACCOUNT_ID }}
+      # A preview-only secret, distinct from the `production` environment's.
+      BETTER_AUTH_SECRET: ${{ secrets.PREVIEW_BETTER_AUTH_SECRET }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Resolve preview URLs
+        run: node .github/scripts/preview-urls.ts
+      # Same squash-rename guard as the production deploy in ci.yml: a
+      # long-lived PR's stage database records pre-squash migration names.
+      # On a fresh stage database this is a no-op.
+      - name: Baseline migration bookkeeping
+        run: pnpm run db:baseline:stage
+      # Alchemy applies packages/db/migrations to the stage's D1 as part of
+      # the deploy (D1.Database `migrations`), so no separate migrate step.
+      - name: Deploy the stage
+        run: pnpm run deploy:stage
+      # The deployed D1 starts empty; the seed makes the preview show the Seed
+      # Workspace (starter-lab) with the documented demo credentials.
+      - name: Seed the Seed Workspace
+        run: pnpm run db:seed:stage
+      - name: Smoke test the preview
+        run: node .github/scripts/smoke-deployment.ts
+      - name: Upload deployment smoke evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deployment-smoke-preview
+          path: artifacts/deployment-smoke.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Report the deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/preview-status.ts deployed
+
+  destroy:
+    name: Destroy preview stage
+    if: >-
+      vars.PREVIEW_ENABLED == 'true' &&
+      github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    # Cleanup must not wait for approval after a pull request closes.
+    # Configure this environment with the same preview-only secrets and no
+    # production permissions, but without required reviewers.
+    environment: preview-cleanup
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PREVIEW_CLOUDFLARE_ACCOUNT_ID }}
+      # A preview-only secret, distinct from the `production` environment's.
+      BETTER_AUTH_SECRET: ${{ secrets.PREVIEW_BETTER_AUTH_SECRET }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The merge ref is gone once a PR merges; the head commit is not.
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # alchemy.run.ts resolves the stage's URLs at module scope even on
+      # destroy, so the same inputs are needed here.
+      - name: Resolve preview URLs
+        run: node .github/scripts/preview-urls.ts
+      - name: Destroy the stage
+        run: >-
+          pnpm run destroy:stage
+          --confirm-target="$CLOUDFLARE_ACCOUNT_ID/$ALCHEMY_STAGE"
+      - name: Mark the stage's deployments inactive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/preview-status.ts destroyed
