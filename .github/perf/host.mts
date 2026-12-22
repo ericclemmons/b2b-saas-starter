@@ -112,8 +112,10 @@ const run = async (label: string, revision: string) => {
     },
     readFile: async (path: string) => {
       const text = existsSync(`${checkout}/${path}`) ? readFileSync(`${checkout}/${path}`, 'utf8') : undefined
-      const trace = text?.startsWith('{') ? JSON.parse(text) : {}
-      console.log('SIZE', path.replace(/[0-9a-f-]{36}/, 'ID'), text?.length, trace.reads?.length, trace.readDirs?.length, trace.writes?.length)
+      mkdirSync('/out/raw', { recursive: true })
+      if (text) writeFileSync(`/out/raw/${path.split('/').pop()}`, text)
+      if (existsSync('/workspace/.effect-ci-install.json')) cpSync('/workspace/.effect-ci-install.json', '/out/raw/install.json')
+      console.log('SIZE', path, text?.length)
       return text
     },
   })
