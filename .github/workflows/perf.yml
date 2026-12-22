@@ -1,42 +1,32 @@
-name: Host logic
+name: Dependency image
 on:
   push:
-    branches: [tmp/perf-fetch-hostnode]
+    branches: [tmp/perf-fetch-image]
 permissions:
   contents: read
 jobs:
-  host:
-    name: ${{ matrix.check }}
+  image:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        check: [typecheck, generated, testPackages, build]
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with: { path: harness, persist-credentials: false }
       - uses: actions/checkout@v4
         with: { path: project, ref: dd5d7d969fecf2063ca81fe7ffce59befde935cf, persist-credentials: false, fetch-depth: 0 }
       - uses: actions/checkout@v4
-        with: { path: effect-ci, repository: ericclemmons/effect-ci, ref: host/node-version, persist-credentials: false }
-      - name: The host's Container, as its setup makes it
-        run: |
+        with: { path: effect-ci, repository: ericclemmons/effect-ci, ref: main, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24.20.0 }
+      - run: |
           (cd effect-ci && npx --yes pnpm@12.8.1 install --frozen-lockfile >/dev/null)
-          node -e 'import(process.cwd()+"/effect-ci/apps/effect-ci/src/standalone-program.ts").then(m=>require("fs").writeFileSync("setup.sh",m.standaloneSetup("latest")))'
-          docker run --name setup -v "$PWD/setup.sh:/setup.sh:ro" node:24.20.0-trixie-slim sh /setup.sh
-          (cd effect-ci/packages/effect-ci && node build.ts >/dev/null)
-          docker cp effect-ci/packages/effect-ci/dist/. setup:/usr/local/lib/node_modules/effect-ci/dist/
-          docker commit setup host >/dev/null
           git -C project -c user.name=t -c user.email=t@example.invalid am "$PWD/harness/.github/perf/ci.patch"
-          mkdir out store; sudo chown -R 1000:1000 project out store
-      - name: Runs
+          node harness/.github/perf/image.mts "$PWD/effect-ci" "$PWD/project"
+      - name: Build it
+        run: cd project && bash ../build.sh
+      - name: A check's install in it
         run: |
-          docker run --rm --name run --memory 4g --memory-swap 4g --security-opt no-new-privileges --user 1000:1000 \
-            -v "$PWD/project:/project" -v "$PWD/harness:/harness:ro" -v "$PWD/effect-ci:/effect-ci:ro" -v "$PWD/out:/out" -v "$PWD/store:/store" -w /effect-ci -e HOME=/home/node ${{ startsWith(matrix.check, 'test') && '-e SCENARIOS=1-first,2-empty,3-readme' || '' }} \
-            host sh -c 'node -v; vp --version | head -3; effect-ci --version; node /harness/.github/perf/host.mts /project ${{ matrix.check }}'
-      - if: always()
-        run: tail -n 60 out/*.log
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: '${{ matrix.check }}', path: out }
+          docker run --rm -v "$PWD/project:/project:ro" -v "$PWD/install.sh:/install.sh:ro" --user 1000:1000 -e HOME=/home/node -e CI=true -e EFFECT_CI_DEPENDENCY_KEY="$(cat key)" -w /workspace/repository effect-ci/deps bash -c '
+            effect-ci --version; echo "host node $(node --version), installed on $(cat /workspace/.effect-ci-installed-node)"
+            git config --global --add safe.directory "*"; git init -q; git fetch -q /project HEAD; git checkout -qf FETCH_HEAD
+            sh /install.sh; echo "install exit $?"
+            effect-ci run testPackages --format=text 2>&1 | tail -15'
