@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [testWeb, lint, typecheck, build]
+        check: [testWeb, lint, build]
     steps:
       - uses: actions/checkout@v4
         with: { path: harness, persist-credentials: false }
@@ -27,6 +27,7 @@ jobs:
           docker run --name setup -v "$PWD/setup.sh:/setup.sh:ro" node:24.20.0-trixie-slim sh /setup.sh
           (cd effect-ci/packages/effect-ci && node build.ts >/dev/null)
           docker cp effect-ci/packages/effect-ci/dist/. setup:/usr/local/lib/node_modules/effect-ci/dist/
+          docker cp effect-ci/packages/effect-ci/trace/linux-x64/effect-ci-trace setup:/usr/local/lib/node_modules/effect-ci/trace/linux-x64/effect-ci-trace
           docker commit setup host >/dev/null
           git -C project -c user.name=t -c user.email=t@example.invalid am "$PWD/harness/.github/perf/ci.patch"
           mkdir out store; sudo chown -R 1000:1000 project out store
