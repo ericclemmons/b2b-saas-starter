@@ -91,6 +91,7 @@
     "@types/node": "catalog:",
     "alchemy": "catalog:",
     "effect": "catalog:",
+    "effect-ci": "0.1.244",
     "eslint-plugin-better-tailwindcss": "catalog:",
     "fallow": "catalog:",
     "oxlint-plugin-effect": "catalog:",

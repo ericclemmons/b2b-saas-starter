@@ -116,6 +116,7 @@ catalog:
   vite-plus: 1.8.0
 
 minimumReleaseAgeExclude:
+  - effect-ci
   - effectful-better-auth@1.0.4 || 1.0.11
   - '@ai-sdk/gateway@4.0.81'
   - ai@7.0.101

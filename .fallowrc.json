@@ -46,6 +46,8 @@
   ],
   "ignoreExportsUsedInFile": true,
   "ignoreDependencies": [
+    // Used by .agents/ci.ts; Fallow doesn't scan dot folders.
+    "effect-ci",
     // The tsconfig plugin name @effect/tsgo's patched tsrs reads for rule
     // options; @effect/tsgo provides it, and no package by this name exists.
     "@effect/language-service",
