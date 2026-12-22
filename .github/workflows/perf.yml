@@ -29,4 +29,4 @@ jobs:
             effect-ci --version; echo "host node $(node --version), installed on $(cat /workspace/.effect-ci-installed-node)"
             git config --global --add safe.directory "*"; git init -q; git fetch -q /project HEAD; git checkout -qf FETCH_HEAD
             sh /install.sh; echo "install exit $?"
-            effect-ci run testPackages --format=text 2>&1 | tail -15'
+            effect-ci run testPackages --format=text > /tmp/o 2>&1; grep -nE "FAIL|Error|fatal" /tmp/o | sort | uniq | head -40; tail -5 /tmp/o; vp test run scripts/setup-agent-skills.test.ts 2>&1 | head -60'
