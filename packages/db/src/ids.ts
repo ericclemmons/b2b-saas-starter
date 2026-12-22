@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 
-/** Opaque resource identities stay strings on the wire and distinct in application code. */
+/** Opaque resource identities stay strings on the wire and distinct in application code (3). */
 export const ApiTokenId = Schema.NonEmptyString.pipe(Schema.brand('ApiTokenId'))
 export type ApiTokenId = typeof ApiTokenId.Type
 
