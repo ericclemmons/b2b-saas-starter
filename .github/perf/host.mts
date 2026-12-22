@@ -16,6 +16,7 @@ const Supersede = await import(`${at}/packages/ci/src/supersede.ts`)
 const { BranchState, runSuperseded } = await import(
   `${at}/packages/cloudflare/src/branch-supersede.ts`
 )
+const { unpackReads } = await import(`${at}/packages/cloudflare/src/packed-reads.ts`)
 const { projectInstall } = await import(
   `${at}/apps/effect-ci/src/standalone-program.ts`
 )
@@ -112,9 +113,6 @@ const run = async (label: string, revision: string) => {
     },
     readFile: async (path: string) => {
       const text = existsSync(`${checkout}/${path}`) ? readFileSync(`${checkout}/${path}`, 'utf8') : undefined
-      mkdirSync('/out/raw', { recursive: true })
-      if (text) writeFileSync(`/out/raw/${path.split('/').pop()}`, text)
-      if (existsSync('/workspace/.effect-ci-install.json')) cpSync('/workspace/.effect-ci-install.json', '/out/raw/install.json')
       console.log('SIZE', path, text?.length)
       return text
     },
@@ -122,16 +120,17 @@ const run = async (label: string, revision: string) => {
   const last = [...values]
     .filter(([n, v]) => n.startsWith('attempt:') && (v as any).run === label)
     .map(([, v]) => v as any)[0]
-  const reads = last?.reads
-    ? `${Object.keys(last.reads.files).length} files, ${Object.keys(last.reads.dirs).length} folders`
+  const record = last?.reads && unpackReads(last.reads)
+  const reads = record
+    ? `${Object.keys(record.files).length} files, ${Object.keys(record.dirs).length} folders, ${last.reads.length} bytes kept`
     : 'reads not known'
   console.log(
-    `${label.padEnd(14)} ${ran ? 'RAN   ' : 'REUSED'} exit ${result.exitCode}  install ${installed} ms, check ${took} ms; ${reads}`,
+    `${label.padEnd(14)} ${ran ? 'RAN   ' : 'REUSED'} exit ${result.exitCode}  install ${installed} ms, check ${took} ms; ${reads}`, result.stderr?.split('\n').filter((l: string) => l.includes('record holds')),
   )
-  if (last?.reads)
+  if (record)
     writeFileSync(
       `/out/host-${name}-${label}.reads.json`,
-      JSON.stringify(last.reads),
+      JSON.stringify(record),
     )
 }
 const edit = (file: string, text: string) => {
