@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [testWeb, lint, build, typecheck, testPackages]
+        check: [testWeb, testPackages, testCapabilities, lint, build, typecheck, deadCode, generated]
     steps:
       - uses: actions/checkout@v4
         with: { path: harness, persist-credentials: false }
