@@ -1,3 +1,4 @@
+// Router setup (timing run 1).
 import { isInvalidCalendarDayError, isStrongAuthenticationError } from '@/lib/ui-error'
 import { CalendarFilterError } from '@/components/calendar-filter-error'
 import { FallbackPage } from '@/components/fallback-page'
