@@ -17,12 +17,12 @@ jobs:
       - uses: actions/checkout@v4
         with: { path: project, persist-credentials: false, fetch-depth: 0 }
       - uses: actions/checkout@v4
-        with: { path: effect-ci, repository: ericclemmons/effect-ci, persist-credentials: false }
+        with: { path: effect-ci, repository: ericclemmons/effect-ci, ref: host/base-tools, persist-credentials: false }
       - name: The host's Container, as its setup makes it
         run: |
           (cd effect-ci && npx --yes pnpm@12.8.1 install --frozen-lockfile >/dev/null)
           node -e 'import(process.cwd()+"/effect-ci/apps/effect-ci/src/standalone-program.ts").then(m=>require("fs").writeFileSync("setup.sh",m.standaloneSetup("latest")))'
-          docker run --name setup -v "$PWD/setup.sh:/setup.sh:ro" node:24-trixie-slim sh /setup.sh
+          docker run --name setup -v "$PWD/setup.sh:/setup.sh:ro" node:24.20.0-trixie-slim sh /setup.sh
           docker commit setup host >/dev/null
           mkdir out store; sudo chown -R 1000:1000 project out store
       - name: Runs
