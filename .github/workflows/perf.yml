@@ -1,25 +1,26 @@
 name: Host logic
 on:
   push:
-    branches: [tmp/perf-fetch-links]
+    branches: [tmp/perf-fetch-main]
 permissions:
   contents: read
 jobs:
   host:
-    name: ${{ matrix.check }}
+    name: ${{ matrix.check }} ${{ matrix.n }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        check: [testWeb, testPackages, testCapabilities, lint, build, typecheck, deadCode, generated]
+        check: [testPackages]
+        n: [1, 2]
     steps:
       - uses: actions/checkout@v4
         with: { path: harness, persist-credentials: false }
       - uses: actions/checkout@v4
         with: { path: project, ref: dd5d7d969fecf2063ca81fe7ffce59befde935cf, persist-credentials: false, fetch-depth: 0 }
       - uses: actions/checkout@v4
-        with: { path: effect-ci, repository: ericclemmons/effect-ci, ref: host/made-links, persist-credentials: false }
+        with: { path: effect-ci, repository: ericclemmons/effect-ci, ref: main, persist-credentials: false }
       - name: The host's Container, as its setup makes it
         run: |
           (cd effect-ci && npx --yes pnpm@12.8.1 install --frozen-lockfile >/dev/null)
@@ -40,4 +41,4 @@ jobs:
         run: tail -n 60 out/*.log
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: '${{ matrix.check }}', path: out }
+        with: { name: "${{ matrix.check }}-${{ matrix.n }}", path: out }
