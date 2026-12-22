@@ -1,18 +1,18 @@
 name: Host logic
 on:
   push:
-    branches: [tmp/perf-fetch-links]
+    branches: [tmp/perf-fetch-ab]
 permissions:
   contents: read
 jobs:
   host:
-    name: ${{ matrix.check }}
+    name: ab ${{ matrix.n }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        check: [testWeb, testPackages, testCapabilities, lint, build, typecheck, deadCode, generated]
+        n: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
         with: { path: harness, persist-credentials: false }
@@ -28,16 +28,19 @@ jobs:
           (cd effect-ci/packages/effect-ci && node build.ts >/dev/null)
           docker cp effect-ci/packages/effect-ci/dist/. setup:/usr/local/lib/node_modules/effect-ci/dist/
           docker cp effect-ci/packages/effect-ci/trace/linux-x64/effect-ci-trace setup:/usr/local/lib/node_modules/effect-ci/trace/linux-x64/effect-ci-trace
+          mkdir tracers; cp effect-ci/packages/effect-ci/trace/linux-x64/effect-ci-trace tracers/new
+          git -C effect-ci fetch -q --depth 1 origin 1b8e4da36ad2 2>/dev/null || git -C effect-ci fetch -q --depth 1 origin main
+          git -C effect-ci show FETCH_HEAD:packages/effect-ci/trace/linux-x64/effect-ci-trace > tracers/main; chmod 755 tracers/*; ls -l tracers; lscpu | grep Model
           docker commit setup host >/dev/null
           git -C project -c user.name=t -c user.email=t@example.invalid am "$PWD/harness/.github/perf/ci.patch"
           mkdir out store; sudo chown -R 1000:1000 project out store
       - name: Runs
         run: |
           docker run --rm --name run --memory 4g --memory-swap 4g --security-opt no-new-privileges --user 1000:1000 \
-            -v "$PWD/project:/project" -v "$PWD/harness:/harness:ro" -v "$PWD/effect-ci:/effect-ci:ro" -v "$PWD/out:/out" -v "$PWD/store:/store" -w /effect-ci -e HOME=/home/node -e SCENARIOS=1-first,2-empty,3-readme,4-web,5-db \
-            host sh -c 'node -v; vp --version | head -3; effect-ci --version; node /harness/.github/perf/host.mts /project ${{ matrix.check }}'
+            -v "$PWD/project:/project" -v "$PWD/harness:/harness:ro" -v "$PWD/effect-ci:/effect-ci:ro" -v "$PWD/out:/out" -v "$PWD/store:/store" -w /effect-ci -e HOME=/home/node -v "$PWD/tracers:/tracers:ro" \
+            host sh -c 'node -v; vp --version | head -3; effect-ci --version; node /harness/.github/perf/ab.mts /project ${{ matrix.n == 1 && 'main,new,none,new,main' || matrix.n == 2 && 'new,main,none,main,new' || matrix.n == 3 && 'main,new,new,main' || matrix.n == 4 && 'new,main,main,new' || matrix.n == 5 && 'none,main,new' || 'none,new,main' }}'
       - if: always()
-        run: tail -n 60 out/*.log
+        run: 'true'
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: '${{ matrix.check }}', path: out }
+        with: { name: 'ab-${{ matrix.n }}', path: out }
