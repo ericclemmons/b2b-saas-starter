@@ -1,7 +1,7 @@
 name: Host logic
 on:
   push:
-    branches: [tmp/perf-fetch-node26]
+    branches: [tmp/perf-fetch-final]
 permissions:
   contents: read
 jobs:
@@ -12,12 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [typecheck, lint, format, deadCode, generated, testWeb, testCapabilities, testPackages, build]
+        check: [typecheck, lint, deadCode, generated, testWeb, testCapabilities, testPackages, build]
     steps:
       - uses: actions/checkout@v4
         with: { path: harness, persist-credentials: false }
       - uses: actions/checkout@v4
-        with: { path: project, ref: tmp/perf-fetch-base, persist-credentials: false, fetch-depth: 0 }
+        with: { path: project, ref: dd5d7d969fecf2063ca81fe7ffce59befde935cf, persist-credentials: false, fetch-depth: 0 }
       - uses: actions/checkout@v4
         with: { path: effect-ci, repository: ericclemmons/effect-ci, ref: main, persist-credentials: false }
       - name: The host's Container, as its setup makes it
@@ -26,11 +26,12 @@ jobs:
           node -e 'import(process.cwd()+"/effect-ci/apps/effect-ci/src/standalone-program.ts").then(m=>require("fs").writeFileSync("setup.sh",m.standaloneSetup("latest")))'
           docker run --name setup -v "$PWD/setup.sh:/setup.sh:ro" node:24.20.0-trixie-slim sh /setup.sh
           docker commit setup host >/dev/null
+          git -C project -c user.name=t -c user.email=t@example.invalid am "$PWD/harness/.github/perf/ci.patch"
           mkdir out store; sudo chown -R 1000:1000 project out store
       - name: Runs
         run: |
           docker run --rm --name run --memory 4g --memory-swap 4g --security-opt no-new-privileges --user 1000:1000 \
-            -v "$PWD/project:/project" -v "$PWD/harness:/harness:ro" -v "$PWD/effect-ci:/effect-ci:ro" -v "$PWD/out:/out" -v "$PWD/store:/store" -w /effect-ci -e HOME=/home/node \
+            -v "$PWD/project:/project" -v "$PWD/harness:/harness:ro" -v "$PWD/effect-ci:/effect-ci:ro" -v "$PWD/out:/out" -v "$PWD/store:/store" -w /effect-ci -e HOME=/home/node ${{ matrix.check == 'build' && '-e DO_NOT_TRACK=1' || '' }} ${{ startsWith(matrix.check, 'test') && '-e SCENARIOS=1-first' || '' }} \
             host sh -c 'node -v; vp --version | head -3; effect-ci --version; node /harness/.github/perf/host.mts /project ${{ matrix.check }}'
       - if: always()
         run: tail -n 60 out/*.log

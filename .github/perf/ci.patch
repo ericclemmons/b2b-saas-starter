@@ -1,0 +1,312 @@
+From 980ac42f6c6c9b861b10f5113633f30225c899e4 Mon Sep 17 00:00:00 2001
+From: perf-fetch <noreply@example.com>
+Date: Mon, 21 Dec 2026 22:49:01 -0600
+Subject: [PATCH] ci: run the checks with Effect CI
+
+---
+ .agents/ci.ts       |  53 +++++++++++++++++++++
+ .fallowrc.json      |   2 +
+ package.json        |   1 +
+ pnpm-lock.yaml      | 111 +++++++++++++++++++++++++++++++++++++++++++-
+ pnpm-workspace.yaml |   1 +
+ 5 files changed, 167 insertions(+), 1 deletion(-)
+ create mode 100644 .agents/ci.ts
+
+diff --git a/.agents/ci.ts b/.agents/ci.ts
+new file mode 100644
+index 00000000..d98f4b00
+--- /dev/null
++++ b/.agents/ci.ts
+@@ -0,0 +1,53 @@
++import * as CI from 'effect-ci'
++
++/** A check: its commands, one after another, in the installed checkout, on the Node of `.node-version`. */
++function check(name: string, ...commands: ReadonlyArray<string>) {
++  return CI.step(name, function* () {
++    const node = yield* CI.Toolchain.node(yield* CI.workspace)
++    for (const command of commands) {
++      yield* node.exec(command)
++    }
++  })
++}
++
++// The messages are generated, and every check that compiles them needs them first.
++const messages = 'pnpm -C packages/i18n generate'
++
++export const typecheck = check('typecheck', 'vp run typecheck')
++export const lint = check('lint', messages, 'vp run lint')
++export const generated = check(
++  'generated files',
++  'pnpm run check:agent-docs',
++  'pnpm run check:migrations'
++)
++export const deadCode = check('dead code', 'vp run dead-code')
++export const testWeb = check(
++  'test web',
++  messages,
++  "vp run --filter web --filter '!b2b-saas-starter' --fail-if-no-match test"
++)
++export const testCapabilities = check(
++  'test capabilities',
++  messages,
++  "vp run --filter capabilities --filter '!b2b-saas-starter' --fail-if-no-match test"
++)
++export const testPackages = check(
++  'test packages',
++  messages,
++  "vp run --filter '!web' --filter '!capabilities' --filter '!b2b-saas-starter' --concurrency-limit 1 --fail-if-no-match test",
++  'pnpm run test:scripts'
++)
++export const build = check('build', 'vp run build')
++
++const checks = CI.all([
++  typecheck,
++  lint,
++  generated,
++  deadCode,
++  testWeb,
++  testCapabilities,
++  testPackages,
++  build
++])
++
++export default CI.on(['Push', 'PullRequest', 'MergeQueue'], () => checks)
+diff --git a/.fallowrc.json b/.fallowrc.json
+index 824b1393..db2fe942 100644
+--- a/.fallowrc.json
++++ b/.fallowrc.json
+@@ -46,6 +46,8 @@
+   ],
+   "ignoreExportsUsedInFile": true,
+   "ignoreDependencies": [
++    // Used by .agents/ci.ts; Fallow doesn't scan dot folders.
++    "effect-ci",
+     // The tsconfig plugin name @effect/tsgo's patched tsrs reads for rule
+     // options; @effect/tsgo provides it, and no package by this name exists.
+     "@effect/language-service",
+diff --git a/package.json b/package.json
+index d7bf7526..2a067a7d 100644
+--- a/package.json
++++ b/package.json
+@@ -91,6 +91,7 @@
+     "@types/node": "catalog:",
+     "alchemy": "catalog:",
+     "effect": "catalog:",
++    "effect-ci": "^0.1.227",
+     "eslint-plugin-better-tailwindcss": "catalog:",
+     "fallow": "catalog:",
+     "oxlint-plugin-effect": "catalog:",
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 088e4dc9..36f38a1a 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -357,6 +357,9 @@ importers:
+       effect:
+         specifier: 'catalog:'
+         version: 4.2.1
++      effect-ci:
++        specifier: ^0.1.227
++        version: 0.1.227(@types/react@19.3.4)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.1.2)(yaml@2.9.1))(esbuild@0.28.2)(miniflare@5.20261216.0(@types/node@26.6.12))(redis@6.3.1(@opentelemetry/api@1.10.0))(typescript@7.1.2)(vite-plus@1.8.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@2.4.0))(playwright@1.66.1)(typescript@7.1.2)(yaml@2.9.1))(workerd@1.20261216.1)(ws@8.23.3)
+       eslint-plugin-better-tailwindcss:
+         specifier: 'catalog:'
+         version: 4.12.0(oxlint@1.94.0(vite-plus@1.8.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@2.4.0))(playwright@1.66.1)(typescript@7.1.2)(yaml@2.9.1)))(tailwindcss@4.3.5)(typescript@7.1.2)
+@@ -1540,6 +1543,11 @@ packages:
+     engines: {node: '>=6.0.0'}
+     hasBin: true
+ 
++  '@babel/parser@8.0.7':
++    resolution: {integrity: sha512-UkDwEbPO1px2JQSrdh4qIgaH1JgG7GO/pFeJkpxhDxIETkT/QvGpnigXIw75ViHYPtIgKITmVUJqLjiO+JuWjA==}
++    engines: {node: ^22.18.0 || >=24.11.0}
++    hasBin: true
++
+   '@babel/parser@8.1.9':
+     resolution: {integrity: sha512-TzWdWYNtpmAFzJ/CVivK0FpOSUuh0DpYrPYFPp7jFv3TzNEmPJwLDtPXLx/4owCcQPQTdvIFJDRIl6Xpf5fmXw==}
+     engines: {node: ^22.18.0 || >=24.11.0}
+@@ -1584,6 +1592,10 @@ packages:
+     resolution: {integrity: sha512-MscXe/NAZcOkYEsRajHZFt3ynsb22PUi6CTrp5U7+RYycR9By84mn9mFN54YgfITiqK4hFx3Ju3tZSyzfpS5ew==}
+     engines: {node: '>=6.9.0'}
+ 
++  '@babel/traverse@8.0.7':
++    resolution: {integrity: sha512-bVV0brinsTWgc6ptSIoQo3GbITtl0VZAqEUJbHHcyfDPEu+q/fEvlYEa+6H85HoK8IdksKBFtKJbJFZ6Kff+zg==}
++    engines: {node: ^22.18.0 || >=24.11.0}
++
+   '@babel/traverse@8.1.8':
+     resolution: {integrity: sha512-vQWYv4POkUnxVKHzKnpuBdwGkDRo6e1mIwoXEVJFknD1j9cHQ6IMkELzKdwvLAVQwbthDemHYe+HeIGxlHUaFA==}
+     engines: {node: ^22.18.0 || >=24.11.0}
+@@ -4776,6 +4788,10 @@ packages:
+     resolution: {integrity: sha512-aHF6cO0yruJlX3qAQ3PvPMmOE089gIeWCMFmfqSXOpFPtBaHkh8Tdf2+k7dFDW8qzjWNpG9i7vFNrsYO2m8ywA==}
+     engines: {node: '>= 22'}
+ 
++  '@vercel/detect-agent@1.2.8':
++    resolution: {integrity: sha512-UWwp3rThh2jY0vHU+acV/VlgypTiujhyhWB+O2wKJXHT+5JDqYid41wwX7Vm4zyy18UChNGkd3auMHCztXWktg==}
++    engines: {node: '>=14'}
++
+   '@vercel/oidc@6.0.3':
+     resolution: {integrity: sha512-fZ1vuZwhE7QKQgMJyyS4gb/cE8nWrQx1GdANKe6IoflYa0LwzC6PvUW2F3tWQkWMgKoEQ31ouZP6ZugBhKVsaA==}
+     engines: {node: '>= 22'}
+@@ -5753,6 +5769,22 @@ packages:
+     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
+     engines: {node: '>= 0.4'}
+ 
++  effect-ci@0.1.227:
++    resolution: {integrity: sha512-EQhSiZHBqdyuWIjO7K/yygs8WGZox+E8hr6QmG4HdyCEUv2ZGrEvgMIpYU25mnN6PlWZncT/7s5d+KjiHNsXtg==}
++    engines: {node: '>=24'}
++    hasBin: true
++    peerDependencies:
++      esbuild: '>=0.28'
++      miniflare: '>=5.20260930.0-alpha'
++      vite-plus: '>=1.8.0'
++    peerDependenciesMeta:
++      esbuild:
++        optional: true
++      miniflare:
++        optional: true
++      vite-plus:
++        optional: true
++
+   effect@4.2.1:
+     resolution: {integrity: sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw==}
+ 
+@@ -7329,6 +7361,10 @@ packages:
+   undici-types@8.9.0:
+     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
+ 
++  undici@7.30.2:
++    resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
++    engines: {node: '>=20.18.1'}
++
+   undici@8.13.1:
+     resolution: {integrity: sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==}
+     engines: {node: '>=22.19.0'}
+@@ -8012,6 +8048,10 @@ snapshots:
+     dependencies:
+       '@babel/types': 7.29.11
+ 
++  '@babel/parser@8.0.7':
++    dependencies:
++      '@babel/types': 8.1.8
++
+   '@babel/parser@8.1.9':
+     dependencies:
+       '@babel/types': 8.1.8
+@@ -8072,6 +8112,16 @@ snapshots:
+     transitivePeerDependencies:
+       - supports-color
+ 
++  '@babel/traverse@8.0.7':
++    dependencies:
++      '@babel/code-frame': 8.1.8
++      '@babel/generator': 8.1.9
++      '@babel/helper-globals': 8.1.7
++      '@babel/parser': 8.1.9
++      '@babel/template': 8.1.5
++      '@babel/types': 8.1.8
++      obug: 3.0.0
++
+   '@babel/traverse@8.1.8':
+     dependencies:
+       '@babel/code-frame': 8.1.8
+@@ -10467,7 +10517,7 @@ snapshots:
+ 
+   '@types/ws@8.5.10':
+     dependencies:
+-      '@types/node': 26.6.11
++      '@types/node': 26.6.12
+ 
+   '@types/yargs-parser@21.0.3': {}
+ 
+@@ -10555,6 +10605,8 @@ snapshots:
+     dependencies:
+       execa: 5.1.1
+ 
++  '@vercel/detect-agent@1.2.8': {}
++
+   '@vercel/oidc@6.0.3':
+     dependencies:
+       '@vercel/cli-config': 0.6.1
+@@ -11220,6 +11272,61 @@ snapshots:
+       es-errors: 1.3.0
+       gopd: 1.2.0
+ 
++  effect-ci@0.1.227(@types/react@19.3.4)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.1.2)(yaml@2.9.1))(esbuild@0.28.2)(miniflare@5.20261216.0(@types/node@26.6.12))(redis@6.3.1(@opentelemetry/api@1.10.0))(typescript@7.1.2)(vite-plus@1.8.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@2.4.0))(playwright@1.66.1)(typescript@7.1.2)(yaml@2.9.1))(workerd@1.20261216.1)(ws@8.23.3):
++    dependencies:
++      '@alchemy.run/acme': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.10.0)))(@types/react@19.3.4)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.1.2)(yaml@2.9.1))(effect@4.2.1)(ws@8.23.3))(effect@4.2.1)
++      '@alchemy.run/docker': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.10.0)))(@types/react@19.3.4)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.1.2)(yaml@2.9.1))(effect@4.2.1)(ws@8.23.3))(effect@4.2.1)
++      '@alchemy.run/github': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.10.0)))(@types/react@19.3.4)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.1.2)(yaml@2.9.1))(effect@4.2.1)(ws@8.23.3))(effect@4.2.1)
++      '@alchemy.run/node-utils': 2.0.0-beta.88(effect@4.2.1)
++      '@alchemy.run/sql': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.10.0)))(@types/react@19.3.4)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.1.2)(yaml@2.9.1))(effect@4.2.1)(ws@8.23.3))(effect@4.2.1)
++      '@babel/parser': 8.0.7
++      '@babel/traverse': 8.0.7
++      '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261216.1)
++      '@distilled.cloud/aws': 1.0.0-rc.23(effect@4.2.1)
++      '@distilled.cloud/aws4signer': 1.0.0-rc.23(effect@4.2.1)
++      '@distilled.cloud/cloudflare': 1.0.0-rc.23(effect@4.2.1)
++      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.2.1)
++      '@distilled.cloud/iceberg': 1.0.0-rc.23(effect@4.2.1)
++      '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.10.0))
++      '@effect/sql-d1': 4.2.1(effect@4.2.1)
++      '@vercel/detect-agent': 1.2.8
++      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.10.0)))(@types/react@19.3.4)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.1.2)(yaml@2.9.1))(effect@4.2.1)(ws@8.23.3)
++      capnp-es: 0.0.17(typescript@7.1.2)
++      effect: 4.2.1
++      jose: 6.3.1
++      magic-string: 0.30.21
++      mime: 4.1.2
++      pathe: 2.0.3
++      picomatch: 4.0.7
++      rolldown: 1.2.16
++      tinyglobby: 0.2.17
++      undici: 7.30.2
++      unenv: 2.0.0-rc.24
++      yaml: 2.9.1
++      yauzl: 3.4.0
++    optionalDependencies:
++      esbuild: 0.28.2
++      miniflare: 5.20261216.0(@types/node@26.6.12)
++      vite-plus: 1.8.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@2.4.0))(playwright@1.66.1)(typescript@7.1.2)(yaml@2.9.1)
++    transitivePeerDependencies:
++      - '@alchemy.run/frontend-frameworks'
++      - '@effect/platform-bun'
++      - '@effect/sql-libsql'
++      - '@effect/sql-mysql2'
++      - '@effect/sql-pg'
++      - '@types/pg'
++      - '@types/react'
++      - bufferutil
++      - mysql2
++      - pg
++      - react-devtools-core
++      - redis
++      - typescript
++      - utf-8-validate
++      - vite
++      - workerd
++      - ws
++
+   effect@4.2.1: {}
+ 
+   effectful-better-auth@1.0.11(better-auth@1.7.30(@opentelemetry/api@1.10.0)(@tanstack/react-start@1.170.1(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.1.2)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.16)(rollup@4.67.4)(supports-color@10.2.2))(drizzle-kit@1.0.0-rc.6(drizzle-orm@1.0.0-rc.6(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentelemetry/api@1.10.0)(effect@4.2.1)(valibot@1.5.0(typescript@7.1.2))(zod@4.6.7)))(drizzle-orm@1.0.0-rc.6(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentelemetry/api@1.10.0)(effect@4.2.1)(valibot@1.5.0(typescript@7.1.2))(zod@4.6.7))(next@16.5.0(@babel/core@8.1.8)(@opentelemetry/api@1.10.0)(@playwright/test@1.66.1)(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.1))(effect@4.2.1):
+@@ -13391,6 +13498,8 @@ snapshots:
+ 
+   undici-types@8.9.0: {}
+ 
++  undici@7.30.2: {}
++
+   undici@8.13.1: {}
+ 
+   undici@8.14.1: {}
+diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
+index d1f87636..92b8a1f0 100644
+--- a/pnpm-workspace.yaml
++++ b/pnpm-workspace.yaml
+@@ -116,6 +116,7 @@ catalog:
+   vite-plus: 1.8.0
+ 
+ minimumReleaseAgeExclude:
++  - effect-ci
+   - effectful-better-auth@1.0.4 || 1.0.11
+   - '@ai-sdk/gateway@4.0.81'
+   - ai@7.0.101
+-- 
+2.54.0 (Apple Git-157)
+
